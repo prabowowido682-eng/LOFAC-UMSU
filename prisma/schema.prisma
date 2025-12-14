@@ -1,0 +1,229 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User model untuk civitas akademika UMSU
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  nim         String?  @unique // Nomor Induk Mahasiswa
+  name        String
+  phone       String?
+  faculty     String?  // Fakultas
+  department  String?  // Jurusan/Program Studi
+  role        UserRole @default(STUDENT)
+  reputation  Int      @default(0) // Poin reputasi
+  badge       String?  // Badge yang dimiliki
+  avatar      String?  // URL foto profil
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  lostItems    LostItem[]
+  foundItems   FoundItem[]
+  claims       Claim[]
+  chats        ChatMessage[]
+  receivedChats ChatMessage[] @relation("UserReceivedMessages")
+  notifications Notification[]
+
+  @@map("users")
+}
+
+// Enum untuk role pengguna
+enum UserRole {
+  STUDENT
+  LECTURER
+  STAFF
+  ADMIN
+}
+
+// Kategori barang
+enum ItemCategory {
+  ELECTRONIC
+  DOCUMENT
+  ACCESSORY
+  WALLET
+  KEY
+  CLOTHING
+  BOOK
+  OTHER
+}
+
+// Status barang
+enum ItemStatus {
+  LOST
+  ON_PROCESS
+  FOUND
+  CLAIMED
+  RETURNED
+}
+
+// Barang hilang
+model LostItem {
+  id          String       @id @default(cuid())
+  userId      String
+  title       String
+  description String
+  category    ItemCategory
+  location    String       // Lokasi terakhir hilang
+  building    String?      // Gedung
+  room        String?      // Ruangan
+  lostDate    DateTime
+  lostTime    String?      // Waktu hilang
+  image       String?      // URL foto barang
+  status      ItemStatus   @default(LOST)
+  isVerified  Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  // Relations
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claims     Claim[]
+  matches    FoundItemMatch[]
+
+  @@map("lost_items")
+}
+
+// Barang ditemukan
+model FoundItem {
+  id            String       @id @default(cuid())
+  userId        String
+  title         String
+  description   String
+  category      ItemCategory
+  location      String       // Lokasi ditemukan
+  building      String?      // Gedung
+  room          String?      // Ruangan
+  foundDate     DateTime
+  foundTime     String?      // Waktu ditemukan
+  image         String?      // URL foto barang
+  condition     String?      // Kondisi barang
+  storageLocation String?    // Lokasi penyimpanan (pos satpam/fakultas)
+  status        ItemStatus   @default(FOUND)
+  isVerified    Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  // Relations
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claims       Claim[]
+  matches      FoundItemMatch[]
+
+  @@map("found_items")
+}
+
+// Klaim kepemilikan
+model Claim {
+  id          String     @id @default(cuid())
+  lostItemId  String
+  foundItemId String
+  claimerId   String
+  description String     // Deskripsi klaim/bukti kepemilikan
+  status      ClaimStatus @default(PENDING)
+  adminNote   String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  lostItem   LostItem   @relation(fields: [lostItemId], references: [id], onDelete: Cascade)
+  foundItem  FoundItem  @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+  claimer    User       @relation(fields: [claimerId], references: [id], onDelete: Cascade)
+
+  @@unique([lostItemId, foundItemId])
+  @@map("claims")
+}
+
+// Status klaim
+enum ClaimStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+// Matching antara barang hilang dan ditemukan
+model FoundItemMatch {
+  id          String   @id @default(cuid())
+  lostItemId  String
+  foundItemId String
+  confidence  Float    // Tingkat kecocokan (0-1)
+  isAutoMatch Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  // Relations
+  lostItem  LostItem  @relation(fields: [lostItemId], references: [id], onDelete: Cascade)
+  foundItem FoundItem @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+
+  @@unique([lostItemId, foundItemId])
+  @@map("found_item_matches")
+}
+
+// Chat antar pengguna
+model ChatMessage {
+  id         String     @id @default(cuid())
+  senderId   String
+  receiverId String
+  itemId     String?    // ID barang yang dibahas (lost/found item)
+  content    String
+  isRead     Boolean    @default(false)
+  createdAt  DateTime   @default(now())
+
+  // Relations
+  sender   User   @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User   @relation("UserReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@map("chat_messages")
+}
+
+// Notifikasi
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      NotificationType
+  relatedId String?          // ID terkait (item, claim, etc.)
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// Tipe notifikasi
+enum NotificationType {
+  MATCH_FOUND
+  CLAIM_RECEIVED
+  CLAIM_APPROVED
+  CLAIM_REJECTED
+  ITEM_RETURNED
+  REPUTATION_EARNED
+  SYSTEM_ANNOUNCEMENT
+}
+
+// Log aktivitas sistem
+model ActivityLog {
+  id        String       @id @default(cuid())
+  userId    String?
+  action    String
+  details   String?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime     @default(now())
+
+  @@map("activity_logs")
+}
